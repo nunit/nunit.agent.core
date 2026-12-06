@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/Solution Items/">
+    <File Path="GitReleaseManager.yaml" />
     <File Path=".config/dotnet-tools.json" />
     <File Path=".gitattributes" />
     <File Path=".gitignore" />
@@ -19,6 +20,7 @@
   <Folder Name="/Solution Items/.github/" />
   <Folder Name="/Solution Items/.github/workflows/">
     <File Path=".github/workflows/NUnit.Agent.Core.CI.yml" />
+    <File Path=".github/workflows/Release.yml" />
   </Folder>
   <Project Path="src/mock-assembly/mock-assembly.csproj" />
   <Project Path="src/nunit.agent.core.tests/nunit.agent.core.tests.csproj" />
