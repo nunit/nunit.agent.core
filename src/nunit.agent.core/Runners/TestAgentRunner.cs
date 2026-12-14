@@ -173,6 +173,16 @@ namespace NUnit.Engine.Runners
         {
         }
 
+        /// <summary>
+        /// Clear the driver and its load result after the execution context is unloaded.
+        /// A later operation can then load a driver in a new context.
+        /// </summary>
+        protected void ClearLoadedDriver()
+        {
+            _driver = null;
+            LoadResult = null;
+        }
+
         public TestEngineResult Reload() => Load();
 
         /// <summary>
