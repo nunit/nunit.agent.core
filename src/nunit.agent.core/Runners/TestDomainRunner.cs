@@ -19,8 +19,13 @@ namespace NUnit.Engine.Runners
             _domainManager = new DomainManager();
         }
 
+        /// <summary>
+        /// Load the test package into a new application domain, releasing any
+        /// domain from a previous load first.
+        /// </summary>
         public override TestEngineResult Load()
         {
+            Unload();
             TestDomain = _domainManager.CreateDomain(TestPackage);
             return base.Load();
         }
@@ -30,11 +35,13 @@ namespace NUnit.Engine.Runners
         /// </summary>
         public override void Unload()
         {
-            if (this.TestDomain is not null)
+            if (TestDomain is not null)
             {
-                DomainManager.Unload(this.TestDomain);
-                this.TestDomain = null;
+                DomainManager.Unload(TestDomain);
+                TestDomain = null;
             }
+
+            ClearLoadedDriver();
         }
     }
 }

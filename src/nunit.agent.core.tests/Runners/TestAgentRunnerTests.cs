@@ -44,6 +44,26 @@ namespace NUnit.Engine.Runners
             CheckLoadResult(result);
         }
 
+#if NETFRAMEWORK
+        [Test]
+        public void LoadAfterUnload()
+        {
+            _runner.Load();
+            _runner.Unload();
+
+            CheckLoadResult(_runner.Load());
+        }
+
+        [Test]
+        public void RunAfterUnload()
+        {
+            _runner.Load();
+            _runner.Unload();
+
+            CheckRunResult(_runner.Run(null, TestFilter.Empty));
+        }
+#endif
+
 #if NETCOREAPP3_1_OR_GREATER
         [Test]
         public void ListResolutionStats()
