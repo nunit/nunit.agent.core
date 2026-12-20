@@ -33,7 +33,18 @@ namespace NUnit.Engine.Drivers
         private readonly List<IDriverFactory> _factories = new List<IDriverFactory>();
 
         public DriverService()
+            : this([])
         {
+        }
+
+        /// <summary>
+        /// Construct a DriverService using factories provided by extensions,
+        /// which are tried in order before the built-in NUnit 3 and 4 factory.
+        /// </summary>
+        /// <param name="extensionFactories">Driver factories provided by extensions</param>
+        public DriverService(IEnumerable<IDriverFactory> extensionFactories)
+        {
+            _factories.AddRange(extensionFactories);
             _factories.Add(new NUnit3DriverFactory());
 
             // TODO: Restore extensibility to Driver Service
