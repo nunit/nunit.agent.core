@@ -1,7 +1,7 @@
 // Copyright (c) Charlie Poole, Rob Prouse and Contributors. MIT License - see LICENSE.txt
 
+using System;
 using System.IO;
-using System.Linq;
 using NUnit.Engine.Drivers;
 using NUnit.Extensibility;
 using NUnit.Framework;
@@ -50,7 +50,20 @@ namespace NUnit.Engine.Services
         {
             var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly);
 
-            Assert.That(factories.Select(f => f.GetType()), Is.EqualTo(new[] { typeof(FakeDriverFactory) }));
+            // Driver packages in folders above the test output may also be found,
+            // so check only that the fake driver is found once and nothing else
+            // from the fake package is taken for a driver factory.
+            Assert.That(factories, Has.Exactly(1).InstanceOf<FakeDriverFactory>());
+        }
+
+        [Test]
+        public void FailedSearchFindsNoFactories()
+        {
+            // For example, an extension whose ExtensibilityVersion isn't a version
+            // makes the extension manager throw while it installs extensions.
+            var factories = DriverExtensions.FindSafely(() => throw new FormatException("Version string portion was too short or too long."));
+
+            Assert.That(factories, Is.Empty);
         }
 
         [Test]

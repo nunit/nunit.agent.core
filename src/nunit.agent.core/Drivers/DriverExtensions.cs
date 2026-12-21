@@ -25,7 +25,7 @@ namespace NUnit.Engine.Drivers
         private static readonly Assembly THIS_ASSEMBLY = typeof(DriverExtensions).Assembly;
 
         private static readonly Lazy<IDriverFactory[]> _factories =
-            new Lazy<IDriverFactory[]>(() => FindDriverFactories(THIS_ASSEMBLY));
+            new Lazy<IDriverFactory[]>(() => FindSafely(() => FindDriverFactories(THIS_ASSEMBLY)));
 
         /// <summary>
         /// Gets the driver factories provided by extensions. They are found
@@ -61,6 +61,28 @@ namespace NUnit.Engine.Drivers
             {
                 // Release the files examined while searching
                 extensionManager.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Run a search for driver factories, finding none if it fails. A broken
+        /// extension package then costs only the frameworks extensions support,
+        /// and the agent can still run NUnit 3 and 4 tests. Without this, the
+        /// failure would be cached and thrown for every driver requested.
+        /// </summary>
+        /// <param name="search">The search to run</param>
+        internal static IDriverFactory[] FindSafely(Func<IDriverFactory[]> search)
+        {
+            try
+            {
+                return search();
+            }
+#pragma warning disable CA1031 // Any failure leaves the agent without driver extensions
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                log.Error($"Unable to find driver factory extensions: {ex}");
+                return Array.Empty<IDriverFactory>();
             }
         }
 
