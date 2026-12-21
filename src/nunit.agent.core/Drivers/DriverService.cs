@@ -17,23 +17,18 @@ namespace NUnit.Engine.Drivers
     /// </summary>
     internal class DriverService : IDriverService
     {
-#if NETFRAMEWORK
-        private const string TYPE_EXTENSION_PATH = "/NUnit/Engine/TypeExtensions/";
-
-        private static readonly Assembly THIS_ASSEMBLY = typeof(DriverService).Assembly;
-        private static readonly bool RUNNING_UNDER_CHOCOLATEY =
-            System.IO.File.Exists(Path.Combine(Path.GetDirectoryName(THIS_ASSEMBLY.Location)!, "VERIFICATION.txt"));
-        private static readonly string PACKAGE_PREFIX = RUNNING_UNDER_CHOCOLATEY ? "nunit-extension-" : "NUnit.Extension.";
-#endif
-
         private static readonly Logger log = InternalTrace.GetLogger("DriverService");
 
         private static readonly char[] CommaSeparator = [','];
 
         private readonly List<IDriverFactory> _factories = new List<IDriverFactory>();
 
+        /// <summary>
+        /// Construct a DriverService using the driver factories provided by
+        /// extensions, which are found once per process.
+        /// </summary>
         public DriverService()
-            : this([])
+            : this(DriverExtensions.Factories)
         {
         }
 
@@ -46,23 +41,6 @@ namespace NUnit.Engine.Drivers
         {
             _factories.AddRange(extensionFactories);
             _factories.Add(new NUnit3DriverFactory());
-
-            // TODO: Restore extensibility to Driver Service
-            //var extensionManager = new ExtensionManager()
-            //{
-            //    TypeExtensionPath = TYPE_EXTENSION_PATH,
-            //    PackagePrefixes = [PACKAGE_PREFIX]
-            //};
-
-            //extensionManager.FindExtensionPoints(THIS_ASSEMBLY);
-            //extensionManager.FindExtensionAssemblies(THIS_ASSEMBLY);
-
-            //foreach (IDriverFactory factory in extensionManager.GetExtensions<IDriverFactory>())
-            //    _factories.Add(factory);
-
-            //var node = extensionManager.GetExtensionNode("/NUnit/Engine/NUnitV2Driver");
-            //if (node is not null)
-            //    _factories.Add(new NUnit2DriverFactory(node));
         }
 
         /// <summary>
