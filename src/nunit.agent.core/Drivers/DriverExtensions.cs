@@ -20,15 +20,6 @@ namespace NUnit.Engine.Drivers
         private const string CHOCOLATEY_PACKAGE_PREFIX = "nunit-extension-";
         private const string CHOCOLATEY_MARKER = "VERIFICATION.txt";
 
-        // Package settings the engine adds for agents, so that they find and enable
-        // extensions as the console asked. The engine has its own copy of these names.
-        internal const string EXTENSION_DIRECTORIES_SETTING = "ExtensionDirectories";
-        internal const string ENABLED_EXTENSIONS_SETTING = "EnabledExtensions";
-        internal const string DISABLED_EXTENSIONS_SETTING = "DisabledExtensions";
-
-        private static readonly char[] DIRECTORY_SEPARATOR = [Path.PathSeparator];
-        private static readonly char[] NAME_SEPARATOR = [';'];
-
         private static readonly Logger log = InternalTrace.GetLogger(typeof(DriverExtensions));
 
         private static readonly Assembly THIS_ASSEMBLY = typeof(DriverExtensions).Assembly;
@@ -68,7 +59,7 @@ namespace NUnit.Engine.Drivers
             {
                 extensionManager.FindExtensionPoints(THIS_ASSEMBLY);
                 extensionManager.FindExtensionAssemblies(startAssembly);
-                foreach (var directory in GetValues(settings, EXTENSION_DIRECTORIES_SETTING, DIRECTORY_SEPARATOR))
+                foreach (var directory in settings.GetExtensionDirectories())
                 {
                     log.Info($"Searching extension directory {directory}");
                     extensionManager.FindExtensionAssemblies(directory);
@@ -76,9 +67,9 @@ namespace NUnit.Engine.Drivers
 
                 extensionManager.InstallExtensions();
 
-                foreach (var typeName in GetValues(settings, ENABLED_EXTENSIONS_SETTING, NAME_SEPARATOR))
+                foreach (var typeName in settings.GetEnabledExtensions())
                     extensionManager.EnableExtension(typeName, true);
-                foreach (var typeName in GetValues(settings, DISABLED_EXTENSIONS_SETTING, NAME_SEPARATOR))
+                foreach (var typeName in settings.GetDisabledExtensions())
                     extensionManager.EnableExtension(typeName, false);
 
                 var factories = extensionManager.GetExtensions<IDriverFactory>().ToArray();
@@ -93,11 +84,6 @@ namespace NUnit.Engine.Drivers
                 extensionManager.Dispose();
             }
         }
-
-        private static string[] GetValues(PackageSettings settings, string name, char[] separator) =>
-            settings.HasSetting(name) && settings.GetSetting(name) is string value
-                ? value.Split(separator, StringSplitOptions.RemoveEmptyEntries)
-                : [];
 
         /// <summary>
         /// Run a search for driver factories, finding none if it fails. A broken

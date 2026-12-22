@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using NUnit.Common;
 using NUnit.Engine.Drivers;
 using NUnit.Extensibility;
 using NUnit.Framework;
@@ -21,10 +22,9 @@ namespace NUnit.Engine.Services
         // back to the test assembly, which holds the fake extensions.
         private static readonly string FAKE_PACKAGE = Path.Combine(TEST_DIRECTORY, "NUnit.Extension.FakeDriver");
 
-        // Package settings the engine adds for agents. The engine has its own copy of these names.
-        private const string EXTENSION_DIRECTORIES = "ExtensionDirectories";
-        private const string ENABLED_EXTENSIONS = "EnabledExtensions";
-        private const string DISABLED_EXTENSIONS = "DisabledExtensions";
+        private const string EXTENSION_DIRECTORIES = ExtensionSettings.ExtensionDirectories;
+        private const string ENABLED_EXTENSIONS = ExtensionSettings.EnabledExtensions;
+        private const string DISABLED_EXTENSIONS = ExtensionSettings.DisabledExtensions;
 
         [OneTimeSetUp]
         public void CreateFakeExtensionPackage()
