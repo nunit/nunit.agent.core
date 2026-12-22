@@ -21,6 +21,11 @@ namespace NUnit.Engine.Services
         // back to the test assembly, which holds the fake extensions.
         private static readonly string FAKE_PACKAGE = Path.Combine(TEST_DIRECTORY, "NUnit.Extension.FakeDriver");
 
+        // Package settings the engine adds for agents. The engine has its own copy of these names.
+        private const string EXTENSION_DIRECTORIES = "ExtensionDirectories";
+        private const string ENABLED_EXTENSIONS = "EnabledExtensions";
+        private const string DISABLED_EXTENSIONS = "DisabledExtensions";
+
         [OneTimeSetUp]
         public void CreateFakeExtensionPackage()
         {
@@ -40,7 +45,7 @@ namespace NUnit.Engine.Services
         [Test]
         public void DriverFactoryExtensionIsFound()
         {
-            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly);
+            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly, new PackageSettings());
 
             Assert.That(factories, Has.Some.InstanceOf<FakeDriverFactory>());
         }
@@ -48,7 +53,7 @@ namespace NUnit.Engine.Services
         [Test]
         public void ExtensionsForOtherHostsAreSkipped()
         {
-            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly);
+            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly, new PackageSettings());
 
             // Driver packages in folders above the test output may also be found,
             // so check only that the fake driver is found once and nothing else
@@ -69,10 +74,59 @@ namespace NUnit.Engine.Services
         [Test]
         public void FactoriesAreFoundOncePerProcess()
         {
-            var first = DriverExtensions.Factories;
-            var second = DriverExtensions.Factories;
+            // The engine gives every package in a run the same settings, so the
+            // first package's settings are used for the whole process.
+            var first = DriverExtensions.GetFactories(new PackageSettings());
+            var second = DriverExtensions.GetFactories(SettingsWith(DISABLED_EXTENSIONS, typeof(FakeDriverFactory).FullName!));
 
             Assert.That(second, Is.SameAs(first));
+        }
+
+        [Test]
+        public void DriverPackageInAnExtensionDirectoryIsFound()
+        {
+            // Starting from the runtime's own assembly, the upward search can't
+            // reach the fake package beside the test output: only the setting can.
+            var settings = SettingsWith(EXTENSION_DIRECTORIES, Path.Combine(FAKE_PACKAGE, "tools"));
+
+            var factories = DriverExtensions.FindDriverFactories(typeof(object).Assembly, settings);
+
+            Assert.That(factories, Has.Exactly(1).InstanceOf<FakeDriverFactory>());
+        }
+
+        [Test]
+        public void DisabledDriverIsNotFound()
+        {
+            var settings = SettingsWith(DISABLED_EXTENSIONS, "Some.Other.Extension;" + typeof(FakeDriverFactory).FullName);
+
+            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly, settings);
+
+            Assert.That(factories, Has.None.InstanceOf<FakeDriverFactory>());
+        }
+
+        [Test]
+        public void DriverDisabledByDefaultIsNotFound()
+        {
+            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly, new PackageSettings());
+
+            Assert.That(factories, Has.None.InstanceOf<FakeDisabledDriverFactory>());
+        }
+
+        [Test]
+        public void DriverDisabledByDefaultIsFoundWhenEnabled()
+        {
+            var settings = SettingsWith(ENABLED_EXTENSIONS, typeof(FakeDisabledDriverFactory).FullName!);
+
+            var factories = DriverExtensions.FindDriverFactories(typeof(DriverDiscoveryTests).Assembly, settings);
+
+            Assert.That(factories, Has.Exactly(1).InstanceOf<FakeDisabledDriverFactory>());
+        }
+
+        private static PackageSettings SettingsWith(string name, string value)
+        {
+            var settings = new PackageSettings();
+            settings.Add(name, value);
+            return settings;
         }
 
         [TestCase(false, false, "NUnit.Extension.")]
@@ -97,6 +151,14 @@ namespace NUnit.Engine.Services
                 Directory.Delete(parent, true);
             }
         }
+    }
+
+    /// <summary>
+    /// A driver factory that is disabled unless enabled by name.
+    /// </summary>
+    [Extension(Enabled = false)]
+    public class FakeDisabledDriverFactory : FakeDriverFactory
+    {
     }
 
     /// <summary>

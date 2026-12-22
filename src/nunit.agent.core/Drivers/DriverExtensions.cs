@@ -20,25 +20,44 @@ namespace NUnit.Engine.Drivers
         private const string CHOCOLATEY_PACKAGE_PREFIX = "nunit-extension-";
         private const string CHOCOLATEY_MARKER = "VERIFICATION.txt";
 
+        // Package settings the engine adds for agents, so that they find and enable
+        // extensions as the console asked. The engine has its own copy of these names.
+        internal const string EXTENSION_DIRECTORIES_SETTING = "ExtensionDirectories";
+        internal const string ENABLED_EXTENSIONS_SETTING = "EnabledExtensions";
+        internal const string DISABLED_EXTENSIONS_SETTING = "DisabledExtensions";
+
+        private static readonly char[] DIRECTORY_SEPARATOR = [Path.PathSeparator];
+        private static readonly char[] NAME_SEPARATOR = [';'];
+
         private static readonly Logger log = InternalTrace.GetLogger(typeof(DriverExtensions));
 
         private static readonly Assembly THIS_ASSEMBLY = typeof(DriverExtensions).Assembly;
 
-        private static readonly Lazy<IDriverFactory[]> _factories =
-            new Lazy<IDriverFactory[]>(() => FindSafely(() => FindDriverFactories(THIS_ASSEMBLY)));
+        private static readonly object _lock = new object();
+        private static IDriverFactory[]? _factories;
 
         /// <summary>
-        /// Gets the driver factories provided by extensions. They are found
-        /// and created the first time they are needed, once per process.
+        /// Gets the driver factories provided by extensions. They are found and
+        /// created the first time they are needed, once per process, using the
+        /// settings of that first package. The engine gives every package in a
+        /// run the same extension settings.
         /// </summary>
-        public static IEnumerable<IDriverFactory> Factories => _factories.Value;
+        /// <param name="settings">The settings of the package being loaded</param>
+        public static IEnumerable<IDriverFactory> GetFactories(PackageSettings settings)
+        {
+            lock (_lock)
+                return _factories ??= FindSafely(() => FindDriverFactories(THIS_ASSEMBLY, settings));
+        }
 
         /// <summary>
         /// Find the driver factories provided by extensions, searching from
-        /// the directory of the starting assembly up to the root.
+        /// the directory of the starting assembly up to the root, and then in
+        /// any extension directories the settings name. Extensions named in the
+        /// settings are enabled or disabled before the factories are created.
         /// </summary>
         /// <param name="startAssembly">The assembly whose directory starts the search</param>
-        internal static IDriverFactory[] FindDriverFactories(Assembly startAssembly)
+        /// <param name="settings">The settings of the package being loaded</param>
+        internal static IDriverFactory[] FindDriverFactories(Assembly startAssembly, PackageSettings settings)
         {
             var extensionManager = new ExtensionManager
             {
@@ -49,7 +68,18 @@ namespace NUnit.Engine.Drivers
             {
                 extensionManager.FindExtensionPoints(THIS_ASSEMBLY);
                 extensionManager.FindExtensionAssemblies(startAssembly);
+                foreach (var directory in GetValues(settings, EXTENSION_DIRECTORIES_SETTING, DIRECTORY_SEPARATOR))
+                {
+                    log.Info($"Searching extension directory {directory}");
+                    extensionManager.FindExtensionAssemblies(directory);
+                }
+
                 extensionManager.InstallExtensions();
+
+                foreach (var typeName in GetValues(settings, ENABLED_EXTENSIONS_SETTING, NAME_SEPARATOR))
+                    extensionManager.EnableExtension(typeName, true);
+                foreach (var typeName in GetValues(settings, DISABLED_EXTENSIONS_SETTING, NAME_SEPARATOR))
+                    extensionManager.EnableExtension(typeName, false);
 
                 var factories = extensionManager.GetExtensions<IDriverFactory>().ToArray();
                 foreach (var factory in factories)
@@ -63,6 +93,11 @@ namespace NUnit.Engine.Drivers
                 extensionManager.Dispose();
             }
         }
+
+        private static string[] GetValues(PackageSettings settings, string name, char[] separator) =>
+            settings.HasSetting(name) && settings.GetSetting(name) is string value
+                ? value.Split(separator, StringSplitOptions.RemoveEmptyEntries)
+                : [];
 
         /// <summary>
         /// Run a search for driver factories, finding none if it fails. A broken

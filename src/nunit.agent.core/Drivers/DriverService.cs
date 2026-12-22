@@ -27,8 +27,10 @@ namespace NUnit.Engine.Drivers
         /// Construct a DriverService using the driver factories provided by
         /// extensions, which are found once per process.
         /// </summary>
-        public DriverService()
-            : this(DriverExtensions.Factories)
+        /// <param name="settings">The settings of the package being loaded, which may name
+        /// extension directories and extensions to enable or disable</param>
+        public DriverService(PackageSettings settings)
+            : this(DriverExtensions.GetFactories(settings))
         {
         }
 

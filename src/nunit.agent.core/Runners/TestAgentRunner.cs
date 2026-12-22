@@ -124,11 +124,11 @@ namespace NUnit.Engine.Runners
             // only a single assembly.
             var assemblyPackage = TestPackage.Select(p => !p.HasSubPackages).First();
 
-            if (DriverService is null)
-                DriverService = new DriverService();
-
             var testFile = assemblyPackage.FullName!; // We know it's an assembly
             var packageSettings = assemblyPackage.Settings;
+
+            if (DriverService is null)
+                DriverService = new DriverService(packageSettings);
 
             string? targetFramework = packageSettings.GetValueOrDefault(SettingDefinitions.ImageTargetFrameworkName);
             bool skipNonTestAssemblies = packageSettings.GetValueOrDefault(SettingDefinitions.SkipNonTestAssemblies);
