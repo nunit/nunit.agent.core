@@ -24,21 +24,24 @@ namespace NUnit.Engine.Drivers
 
         private static readonly Assembly THIS_ASSEMBLY = typeof(DriverExtensions).Assembly;
 
-        private static readonly Lazy<IDriverFactory[]> _factories =
-            new Lazy<IDriverFactory[]>(() => FindSafely(() => FindDriverFactories(THIS_ASSEMBLY)));
-
         /// <summary>
-        /// Gets the driver factories provided by extensions. They are found
-        /// and created the first time they are needed, once per process.
+        /// Gets the driver factories provided by extensions, using the settings of
+        /// the package being loaded. Nothing is kept between calls: in-process agents
+        /// share the host's process, where each run may have different settings.
         /// </summary>
-        public static IEnumerable<IDriverFactory> Factories => _factories.Value;
+        /// <param name="settings">The settings of the package being loaded</param>
+        public static IEnumerable<IDriverFactory> GetFactories(PackageSettings settings) =>
+            FindSafely(() => FindDriverFactories(THIS_ASSEMBLY, settings));
 
         /// <summary>
         /// Find the driver factories provided by extensions, searching from
-        /// the directory of the starting assembly up to the root.
+        /// the directory of the starting assembly up to the root, and then in
+        /// any extension directories the settings name. Extensions named in the
+        /// settings are enabled or disabled before the factories are created.
         /// </summary>
         /// <param name="startAssembly">The assembly whose directory starts the search</param>
-        internal static IDriverFactory[] FindDriverFactories(Assembly startAssembly)
+        /// <param name="settings">The settings of the package being loaded</param>
+        internal static IDriverFactory[] FindDriverFactories(Assembly startAssembly, PackageSettings settings)
         {
             var extensionManager = new ExtensionManager
             {
@@ -49,7 +52,18 @@ namespace NUnit.Engine.Drivers
             {
                 extensionManager.FindExtensionPoints(THIS_ASSEMBLY);
                 extensionManager.FindExtensionAssemblies(startAssembly);
+                foreach (var directory in settings.GetExtensionDirectories())
+                {
+                    log.Info($"Searching extension directory {directory}");
+                    extensionManager.FindExtensionAssemblies(directory);
+                }
+
                 extensionManager.InstallExtensions();
+
+                foreach (var typeName in settings.GetEnabledExtensions())
+                    extensionManager.EnableExtension(typeName, true);
+                foreach (var typeName in settings.GetDisabledExtensions())
+                    extensionManager.EnableExtension(typeName, false);
 
                 var factories = extensionManager.GetExtensions<IDriverFactory>().ToArray();
                 foreach (var factory in factories)
@@ -67,8 +81,7 @@ namespace NUnit.Engine.Drivers
         /// <summary>
         /// Run a search for driver factories, finding none if it fails. A broken
         /// extension package then costs only the frameworks extensions support,
-        /// and the agent can still run NUnit 3 and 4 tests. Without this, the
-        /// failure would be cached and thrown for every driver requested.
+        /// and the agent can still run NUnit 3 and 4 tests.
         /// </summary>
         /// <param name="search">The search to run</param>
         internal static IDriverFactory[] FindSafely(Func<IDriverFactory[]> search)

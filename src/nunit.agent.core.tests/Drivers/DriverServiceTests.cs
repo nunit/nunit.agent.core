@@ -15,7 +15,7 @@ namespace NUnit.Engine.Services
         [SetUp]
         public void CreateDriverFactory()
         {
-            _driverService = new DriverService();
+            _driverService = new DriverService(new PackageSettings());
         }
 
         [TestCaseSource(nameof(DriverSelectionTestCases))]
