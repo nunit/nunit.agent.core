@@ -24,21 +24,14 @@ namespace NUnit.Engine.Drivers
 
         private static readonly Assembly THIS_ASSEMBLY = typeof(DriverExtensions).Assembly;
 
-        private static readonly object _lock = new object();
-        private static IDriverFactory[]? _factories;
-
         /// <summary>
-        /// Gets the driver factories provided by extensions. They are found and
-        /// created the first time they are needed, once per process, using the
-        /// settings of that first package. The engine gives every package in a
-        /// run the same extension settings.
+        /// Gets the driver factories provided by extensions, using the settings of
+        /// the package being loaded. Nothing is kept between calls: in-process agents
+        /// share the host's process, where each run may have different settings.
         /// </summary>
         /// <param name="settings">The settings of the package being loaded</param>
-        public static IEnumerable<IDriverFactory> GetFactories(PackageSettings settings)
-        {
-            lock (_lock)
-                return _factories ??= FindSafely(() => FindDriverFactories(THIS_ASSEMBLY, settings));
-        }
+        public static IEnumerable<IDriverFactory> GetFactories(PackageSettings settings) =>
+            FindSafely(() => FindDriverFactories(THIS_ASSEMBLY, settings));
 
         /// <summary>
         /// Find the driver factories provided by extensions, searching from
@@ -88,8 +81,7 @@ namespace NUnit.Engine.Drivers
         /// <summary>
         /// Run a search for driver factories, finding none if it fails. A broken
         /// extension package then costs only the frameworks extensions support,
-        /// and the agent can still run NUnit 3 and 4 tests. Without this, the
-        /// failure would be cached and thrown for every driver requested.
+        /// and the agent can still run NUnit 3 and 4 tests.
         /// </summary>
         /// <param name="search">The search to run</param>
         internal static IDriverFactory[] FindSafely(Func<IDriverFactory[]> search)

@@ -71,15 +71,26 @@ namespace NUnit.Engine.Services
             Assert.That(factories, Is.Empty);
         }
 
+        // In-process agents share the host's process, so one run's settings
+        // must not affect the next.
         [Test]
-        public void FactoriesAreFoundOncePerProcess()
+        public void DriverCanBeDisabledAfterAnEarlierPackageUsedIt()
         {
-            // The engine gives every package in a run the same settings, so the
-            // first package's settings are used for the whole process.
-            var first = DriverExtensions.GetFactories(new PackageSettings());
-            var second = DriverExtensions.GetFactories(SettingsWith(DISABLED_EXTENSIONS, typeof(FakeDriverFactory).FullName!));
+            var before = DriverExtensions.GetFactories(new PackageSettings());
+            var after = DriverExtensions.GetFactories(SettingsWith(DISABLED_EXTENSIONS, typeof(FakeDriverFactory).FullName!));
 
-            Assert.That(second, Is.SameAs(first));
+            Assert.That(before, Has.Exactly(1).InstanceOf<FakeDriverFactory>());
+            Assert.That(after, Has.None.InstanceOf<FakeDriverFactory>());
+        }
+
+        [Test]
+        public void DriverCanBeEnabledAfterAnEarlierPackageDidNotUseIt()
+        {
+            var before = DriverExtensions.GetFactories(new PackageSettings());
+            var after = DriverExtensions.GetFactories(SettingsWith(ENABLED_EXTENSIONS, typeof(FakeDisabledDriverFactory).FullName!));
+
+            Assert.That(before, Has.None.InstanceOf<FakeDisabledDriverFactory>());
+            Assert.That(after, Has.Exactly(1).InstanceOf<FakeDisabledDriverFactory>());
         }
 
         [Test]
