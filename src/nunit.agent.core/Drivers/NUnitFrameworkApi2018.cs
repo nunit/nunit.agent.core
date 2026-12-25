@@ -47,6 +47,16 @@ namespace NUnit.Engine.Drivers
         private Assembly? _frameworkAssembly;
 
         internal List<ResolutionStrategy>? ResolutionStrategies => _testAssemblyResolver?.ResolutionStrategies;
+
+        /// <summary>
+        /// Detaches dependency resolution when the driver is released or reloaded.
+        /// The assembly load context itself may outlive the driver.
+        /// </summary>
+        internal void ReleaseAssemblyResolver()
+        {
+            _testAssemblyResolver?.Dispose();
+            _testAssemblyResolver = null;
+        }
 #endif
 
         private string? _testAssemblyPath;
@@ -102,6 +112,7 @@ namespace NUnit.Engine.Drivers
             var controllerAssembly = _frameworkControllerType?.Assembly?.GetName();
             log.Debug($"Controller assembly is {controllerAssembly}");
 #else
+            ReleaseAssemblyResolver();
             try
             {
                 _testAssembly = AssemblyHelper.FindLoadedAssemblyByPath(_testAssemblyPath);

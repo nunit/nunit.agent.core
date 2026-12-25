@@ -1,4 +1,4 @@
-﻿// Copyright (c) Charlie Poole, Rob Prouse and Contributors. MIT License - see LICENSE.txt
+// Copyright (c) Charlie Poole, Rob Prouse and Contributors. MIT License - see LICENSE.txt
 
 #if NETCOREAPP3_1_OR_GREATER
 
@@ -43,6 +43,7 @@ namespace NUnit.Engine.Internal
             InitializeResolutionStrategies(loadContext, testAssemblyPath);
 
             _loadContext.Resolving += OnResolving;
+            _loadContext.ResolvingUnmanagedDll += OnResolvingUnmanagedDll;
         }
 
         private void InitializeResolutionStrategies(AssemblyLoadContext loadContext, string testAssemblyPath)
@@ -50,7 +51,7 @@ namespace NUnit.Engine.Internal
             // Decide whether to try WindowsDeskTop and/or AspNetCore runtimes before any others.
             // We base this on direct references only, so we will eventually try each of them
             // later in case there are any indirect references.
-            AssemblyDefinition assemblyDef = AssemblyDefinition.ReadAssembly(testAssemblyPath);
+            using var assemblyDef = AssemblyDefinition.ReadAssembly(testAssemblyPath);
             bool tryWindowsDesktopFirst = false;
             bool tryAspNetCoreFirst = false;
             foreach (var reference in assemblyDef.MainModule.GetTypeReferences())
@@ -81,6 +82,23 @@ namespace NUnit.Engine.Internal
         public void Dispose()
         {
             _loadContext.Resolving -= OnResolving;
+            _loadContext.ResolvingUnmanagedDll -= OnResolvingUnmanagedDll;
+        }
+
+        /// <summary>
+        /// Resolves native runtime assets declared in the test assembly's deps.json
+        /// after the normal runtime lookup has failed.
+        /// </summary>
+        private IntPtr OnResolvingUnmanagedDll(Assembly assembly, string libraryName)
+        {
+            var path = _assemblyDependencyResolver.ResolveUnmanagedDllToPath(libraryName);
+            if (!string.IsNullOrEmpty(path) && NativeLibrary.TryLoad(path, out IntPtr handle))
+            {
+                log.Info($"Unmanaged library {libraryName} ({path}) is loaded using the deps.json info");
+                return handle;
+            }
+
+            return IntPtr.Zero;
         }
 
         private Assembly? OnResolving(AssemblyLoadContext loadContext, AssemblyName assemblyName)
