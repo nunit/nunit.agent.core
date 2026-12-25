@@ -141,6 +141,9 @@ namespace NUnit.Engine.Runners
                 _assemblyResolver.AddPathFromFile(testFile);
             }
 
+#if NETCOREAPP
+            ClearLoadedDriver();
+#endif
             _driver = DriverService.GetDriver(TestDomain, assemblyPackage, testFile, targetFramework, skipNonTestAssemblies);
             var settingsDictionary = new Dictionary<string, object>();
 
@@ -163,14 +166,22 @@ namespace NUnit.Engine.Runners
 
                 return LoadResult;
             }
-            catch (Exception ex) when (ex is not NUnitEngineException)
+            catch (Exception ex)
             {
+#if NETCOREAPP
+                ClearLoadedDriver();
+#endif
+                if (ex is NUnitEngineException)
+                    throw;
                 throw new NUnitEngineException("An exception occurred in the driver while loading tests.", ex);
             }
         }
 
         public virtual void Unload()
         {
+#if NETCOREAPP
+            ClearLoadedDriver();
+#endif
         }
 
         /// <summary>
@@ -179,6 +190,10 @@ namespace NUnit.Engine.Runners
         /// </summary>
         protected void ClearLoadedDriver()
         {
+#if NETCOREAPP
+            if (_driver is NUnitFrameworkDriver frameworkDriver)
+                frameworkDriver.ReleaseAssemblyResolver();
+#endif
             _driver = null;
             LoadResult = null;
         }
