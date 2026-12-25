@@ -9,7 +9,9 @@
     <File Path="build.cmd" />
     <File Path="build.ps1" />
     <File Path="build.sh" />
+    <File Path="LICENSE.txt" />
     <File Path="NuGet.config" />
+    <File Path="README.md" />
     <File Path="src/Directory.Build.props" />
     <File Path="src/Directory.Packages.props" />
     <File Path="src/Nullable.props" />
