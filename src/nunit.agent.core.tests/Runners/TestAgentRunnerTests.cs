@@ -7,6 +7,14 @@ using NUnit.Framework;
 using NUnit.Framework.Internal;
 using NUnit.Engine.Runners;
 using NUnit.TestData.Assemblies;
+#if NETCOREAPP
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.Loader;
+using NUnit.Engine.Drivers;
+using NUnit.Engine.Internal;
+#endif
 
 namespace NUnit.Engine.Runners
 {
@@ -44,7 +52,6 @@ namespace NUnit.Engine.Runners
             CheckLoadResult(result);
         }
 
-#if NETFRAMEWORK
         [Test]
         public void LoadAfterUnload()
         {
@@ -61,6 +68,68 @@ namespace NUnit.Engine.Runners
             _runner.Unload();
 
             CheckRunResult(_runner.Run(null, TestFilter.Empty));
+        }
+
+#if NETCOREAPP
+        [Test]
+        public void UnloadDetachesAssemblyResolver()
+        {
+            _runner.Load();
+            var (context, strategies) = GetResolver();
+
+            int callsBeforeProbe = strategies.Sum(strategy => strategy.Calls);
+            ResolveMissingAssembly(context);
+            int callsBeforeUnload = strategies.Sum(strategy => strategy.Calls);
+            Assert.That(callsBeforeUnload, Is.GreaterThan(callsBeforeProbe), "The loaded resolver was not called.");
+
+            _runner.Unload();
+            Assert.That(_runner.IsPackageLoaded, Is.False);
+            ResolveMissingAssembly(context);
+            Assert.That(strategies.Sum(strategy => strategy.Calls), Is.EqualTo(callsBeforeUnload),
+                "The unloaded driver's resolver is still subscribed.");
+        }
+
+        [Test]
+        public void ReloadDetachesPreviousAssemblyResolver()
+        {
+            _runner.Load();
+            var (previousContext, previousStrategies) = GetResolver();
+
+            int callsBeforeProbe = previousStrategies.Sum(strategy => strategy.Calls);
+            ResolveMissingAssembly(previousContext);
+            int callsBeforeReload = previousStrategies.Sum(strategy => strategy.Calls);
+            Assert.That(callsBeforeReload, Is.GreaterThan(callsBeforeProbe), "The loaded resolver was not called.");
+
+            CheckLoadResult(_runner.Reload());
+            var (currentContext, currentStrategies) = GetResolver();
+            int currentCalls = currentStrategies.Sum(strategy => strategy.Calls);
+            ResolveMissingAssembly(previousContext);
+            if (!ReferenceEquals(previousContext, currentContext))
+                ResolveMissingAssembly(currentContext);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(previousStrategies.Sum(strategy => strategy.Calls), Is.EqualTo(callsBeforeReload),
+                    "The previous driver's resolver is still subscribed.");
+                Assert.That(currentStrategies.Sum(strategy => strategy.Calls), Is.GreaterThan(currentCalls),
+                    "The replacement resolver was not called.");
+            });
+        }
+
+        private (AssemblyLoadContext Context, List<ResolutionStrategy> Strategies) GetResolver()
+        {
+            var field = typeof(TestAgentRunner).GetField("_driver", BindingFlags.Instance | BindingFlags.NonPublic).ShouldNotBeNull();
+            var driver = (NUnitFrameworkDriver)field.GetValue(_runner).ShouldNotBeNull();
+            // Use the context actually selected by the driver, which may differ from the fixture's context.
+            var assembly = AssemblyHelper.FindLoadedAssemblyByPath(Path.GetFullPath(_package.FullName!)).ShouldNotBeNull();
+            var context = AssemblyLoadContext.GetLoadContext(assembly).ShouldNotBeNull();
+            return (context, driver.ResolutionStrategies.ShouldNotBeNull());
+        }
+
+        private static void ResolveMissingAssembly(AssemblyLoadContext context)
+        {
+            var missingAssembly = new AssemblyName($"NUnit.Missing.{Guid.NewGuid():N}");
+            Assert.That(() => context.LoadFromAssemblyName(missingAssembly), Throws.TypeOf<FileNotFoundException>());
         }
 #endif
 

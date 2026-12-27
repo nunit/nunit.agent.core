@@ -92,12 +92,18 @@ namespace NUnit.Engine.Internal
         private IntPtr OnResolvingUnmanagedDll(Assembly assembly, string libraryName)
         {
             var path = _assemblyDependencyResolver.ResolveUnmanagedDllToPath(libraryName);
-            if (!string.IsNullOrEmpty(path) && NativeLibrary.TryLoad(path, out IntPtr handle))
+            if (!string.IsNullOrEmpty(path))
             {
-                log.Info($"Unmanaged library {libraryName} ({path}) is loaded using the deps.json info");
-                return handle;
+                if (NativeLibrary.TryLoad(path, out IntPtr handle))
+                {
+                    log.Info($"Unmanaged library {libraryName} ({path}) is loaded using the deps.json info");
+                    return handle;
+                }
+
+                log.Info($"Unable to load unmanaged library {libraryName} from the deps.json path '{path}'");
             }
 
+            // Leave assembly-directory probing to .NET; do not add an adjacent-library fallback.
             return IntPtr.Zero;
         }
 
