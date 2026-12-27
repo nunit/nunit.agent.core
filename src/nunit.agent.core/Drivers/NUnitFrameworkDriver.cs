@@ -103,6 +103,9 @@ namespace NUnit.Engine.Drivers
         }
 
         internal List<ResolutionStrategy>? ResolutionStrategies => _api?.ResolutionStrategies;
+
+        /// <summary>Releases the driver's dependency-resolution subscriptions.</summary>
+        internal void ReleaseAssemblyResolver() => _api.ReleaseAssemblyResolver();
 #endif
 
         /// <summary>
