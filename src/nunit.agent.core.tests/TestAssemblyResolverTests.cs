@@ -3,8 +3,11 @@
 #if NETCOREAPP
 using System;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using NUnit.Common;
 using NUnit.Framework;
 
 namespace NUnit.Engine.Internal
@@ -12,6 +15,37 @@ namespace NUnit.Engine.Internal
     [TestFixture]
     public class TestAssemblyResolverTests
     {
+        [TestCase("Microsoft.WindowsDesktop.App", "System.Windows.Forms", typeof(WindowsDesktopStrategy))]
+        [TestCase("Microsoft.AspNetCore.App", "Microsoft.AspNetCore.Components", typeof(AspNetCoreStrategy))]
+        [Platform("Win")]
+        public void AdditionalRuntimeAssembliesMatchProcessArchitecture(string runtimeName, string assemblyName, Type strategyType)
+        {
+            // The runtime assembly must come from the runtime for the current process bitness.
+            var version = new Version(Environment.Version.Major, Environment.Version.Minor, 0, 0);
+            if (!DotNet.FindBestRuntime(version, runtimeName, !Environment.Is64BitProcess, out DotNet.RuntimeInfo? runtime))
+                Assert.Ignore($"{runtimeName} is not installed for the current process architecture.");
+
+            string expected = Path.Combine(runtime!.Path, runtime.Version.ToString(), assemblyName + ".dll");
+            Assert.That(expected, Does.Exist);
+
+            var context = new AssemblyLoadContext("AdditionalRuntimeArchitecture", isCollectible: true);
+            object? previousBaseDirectory = AppContext.GetData("APP_CONTEXT_BASE_DIRECTORY");
+            try
+            {
+                using var resolver = new TestAssemblyResolver(context, typeof(TestAssemblyResolverTests).Assembly.Location);
+                var strategy = resolver.ResolutionStrategies.Single(candidate => candidate.GetType() == strategyType);
+                var name = new AssemblyName(assemblyName) { Version = version };
+
+                Assert.That(strategy.TryToResolve(context, name, out var assembly), Is.True);
+                Assert.That(assembly!.Location, Is.EqualTo(expected).IgnoreCase);
+            }
+            finally
+            {
+                context.Unload();
+                AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", previousBaseDirectory);
+            }
+        }
+
         // Use a native library already provided by the running .NET runtime so
         // the test does not require a native compiler or a checked-in binary.
         [Test]
