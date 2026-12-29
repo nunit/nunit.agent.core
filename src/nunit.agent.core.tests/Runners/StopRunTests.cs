@@ -235,6 +235,58 @@ namespace NUnit.Engine.Runners
         }
 
         [Test]
+        public void NextRunFailsIfStopOfPreviousRunDoesNotFinish([Values] bool force)
+        {
+            int runs = 0;
+            using var stopping = new ManualResetEventSlim();
+            using var finishStopping = new ManualResetEventSlim();
+            using var stopFinished = new ManualResetEventSlim();
+            _runner.EarlierStopTimeout = 100;
+            _driver.When(d => d.RequestStop()).Do(_ => OnStop());
+            _driver.When(d => d.ForcedStop()).Do(_ => OnStop());
+            _driver.Run(Arg.Any<ITestEventListener>(), Arg.Any<string>()).Returns(call =>
+            {
+                if (Interlocked.Increment(ref runs) == 1)
+                {
+                    call.Arg<ITestEventListener>().OnTestEvent("<start-suite/>");
+                    Task.Run(() =>
+                    {
+                        Stop(force);
+                        stopFinished.Set();
+                    });
+                    stopping.Wait(WAIT_TIMEOUT);
+                }
+                return RUN_RESULT;
+            });
+
+            try
+            {
+                _runner.Run(null, TestFilter.Empty);
+                Assert.That(stopping.IsSet, "The driver was not stopped");
+
+                Assert.That(() => _runner.Run(null, TestFilter.Empty),
+                    Throws.TypeOf<NUnitEngineException>().With.Message.Contains("earlier run is still being stopped"));
+                Assert.That(runs, Is.EqualTo(1), "The driver was used for a second run");
+
+                // Once the stop has finished, tests can be run again
+                finishStopping.Set();
+                Assert.That(stopFinished.Wait(WAIT_TIMEOUT), "The stop did not finish");
+                Assert.That(_runner.Run(null, TestFilter.Empty).Xml.GetAttribute("result"), Is.EqualTo("Passed"));
+            }
+            finally
+            {
+                finishStopping.Set();
+                stopFinished.Wait(WAIT_TIMEOUT);
+            }
+
+            void OnStop()
+            {
+                stopping.Set();
+                finishStopping.Wait(WAIT_TIMEOUT);
+            }
+        }
+
+        [Test]
         public void LoadingProblemIsReportedInSpiteOfStop()
         {
             int loads = 0;

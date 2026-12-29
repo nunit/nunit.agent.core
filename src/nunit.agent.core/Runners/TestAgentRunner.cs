@@ -32,7 +32,10 @@ namespace NUnit.Engine.Runners
         private RunState? _currentRun;
         private int _stopsInProgress;
 
-        private const int WAIT_FOR_EARLIER_STOPS = 5000;
+        /// <summary>
+        /// How long a run waits for a stop of an earlier run to finish, in milliseconds
+        /// </summary>
+        internal int EarlierStopTimeout { get; set; } = 5000;
 
         private static SettingDefinition[] _frameworkSettingDefinitions = [
             SettingDefinitions.DefaultTimeout,
@@ -380,8 +383,8 @@ namespace NUnit.Engine.Runners
             }
         }
 
-        // A stop meant for an earlier run may still be in progress. If
-        // it doesn't end, give up rather than prevent any further runs.
+        // A stop meant for an earlier run may still be in progress. If it doesn't
+        // end, fail this run, since the stop could reach it through the driver.
         private void WaitForEarlierStops()
         {
             var waitTime = Stopwatch.StartNew();
@@ -389,12 +392,15 @@ namespace NUnit.Engine.Runners
             {
                 while (_stopsInProgress > 0)
                 {
-                    int remaining = WAIT_FOR_EARLIER_STOPS - (int)waitTime.ElapsedMilliseconds;
-                    if (remaining <= 0 || !Monitor.Wait(_stopLock, remaining))
+                    int remaining = EarlierStopTimeout - (int)waitTime.ElapsedMilliseconds;
+                    if (remaining <= 0)
                     {
-                        log.Warning("Starting a run, although an earlier run is still being stopped");
-                        return;
+                        const string msg = "The tests can't be run because an earlier run is still being stopped.";
+                        log.Error(msg);
+                        throw new NUnitEngineException(msg);
                     }
+
+                    Monitor.Wait(_stopLock, remaining);
                 }
             }
         }
