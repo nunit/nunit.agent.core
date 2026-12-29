@@ -30,9 +30,12 @@ namespace NUnit.Engine.Runners
             SettingDefinitions.DefaultTimeout,
             SettingDefinitions.DefaultCulture,
             SettingDefinitions.DefaultUICulture,
+            SettingDefinitions.DebugTests,
+            SettingDefinitions.InternalTraceLevel,
             SettingDefinitions.InternalTraceWriter,
             SettingDefinitions.LOAD,
             SettingDefinitions.NumberOfTestWorkers,
+            SettingDefinitions.PauseBeforeRun,
             SettingDefinitions.RandomSeed,
             SettingDefinitions.StopOnError,
             SettingDefinitions.ThrowOnEachFailureUnderDebugger,
@@ -40,7 +43,8 @@ namespace NUnit.Engine.Runners
             SettingDefinitions.DefaultTestNamePattern,
             SettingDefinitions.TestParameters,
             SettingDefinitions.TestParametersDictionary,
-            SettingDefinitions.RunOnMainThread
+            SettingDefinitions.RunOnMainThread,
+            SettingDefinitions.WorkDirectory
         ];
 
         protected AppDomain? TestDomain { get; set; }
