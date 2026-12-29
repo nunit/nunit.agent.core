@@ -11,6 +11,9 @@ using NUnit.Engine.Agents;
 using NUnit.Engine.Communication.Messages;
 using NUnit.Engine.Communication.Protocols;
 using NUnit.Engine.Communication.Transports.Tcp;
+using NUnit.Engine.Drivers;
+using NUnit.Engine.Extensibility;
+using NUnit.Engine.Runners;
 using NUnit.Framework;
 
 namespace NUnit.Engine.Communication
@@ -57,6 +60,30 @@ namespace NUnit.Engine.Communication
             {
                 finish.Set();
             }
+        }
+
+        /// <summary>The run command is executed on another thread, which may not have started when the stop arrives.</summary>
+        [Test, Repeat(25)]
+        public void StopImmediatelyAfterRunCommandIsNotLost()
+        {
+            var driver = Substitute.For<IFrameworkDriver>();
+            driver.Load(Arg.Any<string>(), Arg.Any<IDictionary<string, object>>()).Returns(_ =>
+            {
+                Thread.Sleep(20);
+                return "<test-suite type='Assembly' id='1-1' runstate='Runnable'/>";
+            });
+            driver.Run(Arg.Any<ITestEventListener>(), Arg.Any<string>()).Returns("<test-suite result='Passed'/>");
+            var driverService = Substitute.For<IDriverService>();
+            driverService.GetDriver(Arg.Any<AppDomain>(), Arg.Any<TestPackage>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(driver);
+            using var runner = new FakeTestAgentRunner(new TestPackage("test.dll").SubPackages[0], driverService);
+            using var session = new AgentSession(runner);
+
+            Send(session.Socket, MessageCode.RunCommand, "<filter/>");
+            Send(session.Socket, MessageCode.RequestStopCommand);
+
+            var result = new SocketReader(session.Socket, new BinarySerializationProtocol()).GetNextMessage();
+            Assert.That(result.Code, Is.EqualTo(MessageCode.CommandResult));
+            Assert.That(result.Data, Does.Contain("Cancelled"));
         }
 
         [TestCase(false)]

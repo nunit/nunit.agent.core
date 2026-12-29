@@ -7,6 +7,7 @@ using System.Threading;
 using NUnit.Engine.Agents;
 using NUnit.Engine.Communication.Messages;
 using NUnit.Engine.Communication.Protocols;
+using NUnit.Engine.Runners;
 
 namespace NUnit.Engine.Communication.Transports.Tcp
 {
@@ -158,6 +159,10 @@ namespace NUnit.Engine.Communication.Transports.Tcp
         {
             var runner = _runner.ShouldNotBeNull();
             Interlocked.Exchange(ref _runInProgress, 1);
+
+            // A stop may be received before the worker thread calls the runner
+            (runner as TestAgentRunner)?.BeginRun();
+
             var worker = new Thread(() =>
             {
                 try
