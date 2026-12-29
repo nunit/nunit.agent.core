@@ -80,10 +80,6 @@ namespace NUnit.Engine.Drivers
             _testAssemblyPath = Path.GetFullPath(testAssemblyPath);
             var idPrefix = _driverId + "-";
 
-            bool useDefaultAssemblyLoadContext = false;
-            if (settings.TryGetValue(SettingDefinitions.UseDefaultAssemblyLoadContext, out var val))
-                useDefaultAssemblyLoadContext = (bool)val;
-
 #if NETFRAMEWORK
             try
             {
@@ -115,23 +111,20 @@ namespace NUnit.Engine.Drivers
             ReleaseAssemblyResolver();
             try
             {
-                _testAssembly = AssemblyHelper.FindLoadedAssemblyByPath(_testAssemblyPath);
+                // Use the same context as Assembly.LoadFrom and the application host.
+                // A copy in another context must not determine the test assembly's identity.
+                _assemblyLoadContext = AssemblyLoadContext.Default;
+                _testAssembly = _assemblyLoadContext.LoadFromAssemblyPath(_testAssemblyPath);
 
-                if (_testAssembly is not null)
-                {
-                    _assemblyLoadContext = AssemblyLoadContext.GetLoadContext(_testAssembly);
-                    log.Debug($"  Already loaded in context {_assemblyLoadContext}");
-                }
-                else
-                {
-                    _assemblyLoadContext = useDefaultAssemblyLoadContext
-                        ? AssemblyLoadContext.Default
-                        : new AssemblyLoadContext(Path.GetFileNameWithoutExtension(testAssemblyPath));
-                    _testAssembly = _assemblyLoadContext.LoadFromAssemblyPath(testAssemblyPath);
-                    log.Debug($"  Loaded into new context {_assemblyLoadContext}");
-                }
+                // The default context can return an assembly already loaded from a
+                // different path. Reject that package before running the wrong file.
+                var comparison = OS.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (string.IsNullOrEmpty(_testAssembly.Location) ||
+                    !string.Equals(Path.GetFullPath(_testAssembly.Location), _testAssemblyPath, comparison))
+                    throw new FileLoadException($"The default load context already contains '{_testAssembly.FullName}' from '{_testAssembly.Location}'. Cannot load '{_testAssemblyPath}'. Use a separate process for this assembly.");
 
-                _testAssemblyResolver = new TestAssemblyResolver(_assemblyLoadContext.ShouldNotBeNull(), testAssemblyPath);
+                log.Debug($"  Loaded into context {_assemblyLoadContext}");
+                _testAssemblyResolver = new TestAssemblyResolver(_assemblyLoadContext, _testAssemblyPath);
             }
             catch (Exception e)
             {

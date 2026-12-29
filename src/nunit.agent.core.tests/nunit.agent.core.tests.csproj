@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\nunit.agent.core\nunit.agent.core.csproj" />
     <ProjectReference Include="..\mock-assembly\mock-assembly.csproj" />
+    <ProjectReference Include="..\load-context-probe\load-context-probe.csproj" ReferenceOutputAssembly="false" Condition="'$(TargetFramework)'=='net8.0'" />
   </ItemGroup>
 
   <ItemGroup>
