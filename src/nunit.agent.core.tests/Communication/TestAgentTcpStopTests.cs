@@ -67,15 +67,16 @@ namespace NUnit.Engine.Communication
         public void StopImmediatelyAfterRunCommandIsNotLost()
         {
             var driver = Substitute.For<IFrameworkDriver>();
-            driver.Load(Arg.Any<string>(), Arg.Any<IDictionary<string, object>>()).Returns(_ =>
-            {
-                Thread.Sleep(20);
-                return "<test-suite type='Assembly' id='1-1' runstate='Runnable'/>";
-            });
             driver.Run(Arg.Any<ITestEventListener>(), Arg.Any<string>()).Returns("<test-suite result='Passed'/>");
             var driverService = Substitute.For<IDriverService>();
             driverService.GetDriver(Arg.Any<AppDomain>(), Arg.Any<TestPackage>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(driver);
             using var runner = new FakeTestAgentRunner(new TestPackage("test.dll").SubPackages[0], driverService);
+            driver.Load(Arg.Any<string>(), Arg.Any<IDictionary<string, object>>()).Returns(_ =>
+            {
+                // Loading can't finish until the stop has arrived
+                SpinWait.SpinUntil(() => runner.IsStopPending, 5000);
+                return "<test-suite type='Assembly' id='1-1' runstate='Runnable'/>";
+            });
             using var session = new AgentSession(runner);
 
             Send(session.Socket, MessageCode.RunCommand, "<filter/>");

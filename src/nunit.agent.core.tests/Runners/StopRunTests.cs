@@ -150,6 +150,90 @@ namespace NUnit.Engine.Runners
             Assert.That(_runner.Run(null, TestFilter.Empty).Xml.GetAttribute("result"), Is.EqualTo("Passed"));
         }
 
+        [Test, Repeat(50)]
+        public void NextRunIsNotStoppedByDelayedStop([Values] bool force)
+        {
+            // The first run ends as soon as its pending stop has been queued
+            int runs = 0;
+            int stopsOfSecondRun = 0;
+            _driver.When(d => d.RequestStop()).Do(_ => OnStop());
+            _driver.When(d => d.ForcedStop()).Do(_ => OnStop());
+            _driver.Run(Arg.Any<ITestEventListener>(), Arg.Any<string>()).Returns(call =>
+            {
+                bool isFirst = Interlocked.Increment(ref runs) == 1;
+                if (isFirst)
+                    Stop(force);
+                call.Arg<ITestEventListener>().OnTestEvent("<start-suite/>");
+                if (!isFirst)
+                    Thread.Sleep(10);
+                return RUN_RESULT;
+            });
+
+            _runner.Run(null, TestFilter.Empty);
+            _runner.Run(null, TestFilter.Empty);
+
+            Assert.That(runs, Is.EqualTo(2));
+            Assert.That(Volatile.Read(ref stopsOfSecondRun), Is.Zero);
+
+            void OnStop()
+            {
+                if (Volatile.Read(ref runs) == 2)
+                    Interlocked.Increment(ref stopsOfSecondRun);
+            }
+        }
+
+        [Test]
+        public void NextRunWaitsForStopOfPreviousRun([Values] bool force, [Values] bool stopBeforeFirstEvent)
+        {
+            int runs = 0;
+            using var stopping = new ManualResetEventSlim();
+            using var finishStopping = new ManualResetEventSlim();
+            using var secondRunStarted = new ManualResetEventSlim();
+            _driver.When(d => d.RequestStop()).Do(_ => OnStop());
+            _driver.When(d => d.ForcedStop()).Do(_ => OnStop());
+            _driver.Run(Arg.Any<ITestEventListener>(), Arg.Any<string>()).Returns(call =>
+            {
+                if (Interlocked.Increment(ref runs) == 2)
+                {
+                    secondRunStarted.Set();
+                    return RUN_RESULT;
+                }
+
+                if (stopBeforeFirstEvent)
+                    Stop(force);
+                call.Arg<ITestEventListener>().OnTestEvent("<start-suite/>");
+                if (!stopBeforeFirstEvent)
+                    Task.Run(() => Stop(force));
+                stopping.Wait(WAIT_TIMEOUT);
+                return RUN_RESULT;
+            });
+
+            try
+            {
+                var firstRun = Task.Run(() => _runner.Run(null, TestFilter.Empty));
+                Assert.That(firstRun.Wait(WAIT_TIMEOUT), "The run didn't end while the stop was in progress");
+                Assert.That(stopping.IsSet, "The driver was not stopped");
+
+                var secondRun = Task.Run(() => _runner.Run(null, TestFilter.Empty));
+                bool startedTooSoon = secondRunStarted.Wait(200);
+                finishStopping.Set();
+
+                Assert.That(secondRun.Wait(WAIT_TIMEOUT), "The second run did not end");
+                Assert.That(startedTooSoon, Is.False, "The second run started while the first was being stopped");
+                Assert.That(secondRun.Result.Xml.GetAttribute("result"), Is.EqualTo("Passed"));
+            }
+            finally
+            {
+                finishStopping.Set();
+            }
+
+            void OnStop()
+            {
+                stopping.Set();
+                finishStopping.Wait(WAIT_TIMEOUT);
+            }
+        }
+
         [Test]
         public void LoadingProblemIsReportedInSpiteOfStop()
         {

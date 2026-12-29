@@ -29,10 +29,10 @@ namespace NUnit.Engine.Runners
 
         // A stop may be requested on another thread at any point in a run
         private readonly object _stopLock = new object();
-        private bool _isRunning;
-        private bool _testsHaveStarted;
-        private bool _stopIsPending;
-        private bool _forceIsPending;
+        private RunState? _currentRun;
+        private int _stopsInProgress;
+
+        private const int WAIT_FOR_EARLIER_STOPS = 5000;
 
         private static SettingDefinition[] _frameworkSettingDefinitions = [
             SettingDefinitions.DefaultTimeout,
@@ -237,24 +237,22 @@ namespace NUnit.Engine.Runners
         public TestEngineResult Run(ITestEventListener? listener, TestFilter filter)
         {
             BeginRun();
+            var run = _currentRun.ShouldNotBeNull();
 
             try
             {
                 log.Debug($"Running");
+                WaitForEarlierStops();
                 var driver = GetLoadedDriver();
 
-                bool stopIsPending;
-                lock (_stopLock)
-                    stopIsPending = _stopIsPending;
-
                 // If the tests can't be run, the driver reports the reason
-                if (stopIsPending && LoadResult?.Xml.GetAttribute("runstate") != "NotRunnable")
+                if (IsStopPending && LoadResult?.Xml.GetAttribute("runstate") != "NotRunnable")
                 {
                     log.Info("Run was stopped before any tests started");
                     return CreateCancelledResult();
                 }
 
-                var result = new TestEngineResult(driver.Run(new RunListener(this, listener), filter.Text));
+                var result = new TestEngineResult(driver.Run(new RunListener(this, run, listener), filter.Text));
 
 #if NETCOREAPP
                 if (TestPackage.Settings.HasSetting(SettingDefinitions.ListResolutionStats))
@@ -272,7 +270,7 @@ namespace NUnit.Engine.Runners
             finally
             {
                 lock (_stopLock)
-                    _isRunning = false;
+                    _currentRun = null;
             }
         }
 
@@ -303,13 +301,7 @@ namespace NUnit.Engine.Runners
         internal void BeginRun()
         {
             lock (_stopLock)
-            {
-                if (_isRunning)
-                    return;
-
-                _isRunning = true;
-                _testsHaveStarted = _stopIsPending = _forceIsPending = false;
-            }
+                _currentRun ??= new RunState();
         }
 
         /// <summary>
@@ -324,66 +316,121 @@ namespace NUnit.Engine.Runners
         /// </summary>
         public void ForcedStop() => StopRun(true);
 
+        /// <summary>
+        /// True if a stop has been requested, but can't be passed on until the tests have started
+        /// </summary>
+        internal bool IsStopPending
+        {
+            get
+            {
+                lock (_stopLock)
+                    return _currentRun?.StopIsPending == true;
+            }
+        }
+
         private void StopRun(bool force)
         {
+            RunState run;
             lock (_stopLock)
             {
-                if (!_isRunning)
+                if (_currentRun is null)
                     return;
+
+                run = _currentRun;
 
                 // The tests may still be loading. Even after that, frameworks ignore
                 // a stop until they have started the run, so wait for the first event.
-                if (!_testsHaveStarted)
+                if (!run.TestsHaveStarted)
                 {
-                    _stopIsPending = true;
-                    _forceIsPending |= force;
+                    run.StopIsPending = true;
+                    run.ForceIsPending |= force;
                     return;
                 }
             }
 
-            StopDriver(force);
+            StopDriver(run, force);
         }
 
-        private void StopDriver(bool force)
+        // Does nothing if the run is over, since the driver may be in use for another one.
+        // The call isn't made under the lock, so the run can end while it's in progress.
+        private void StopDriver(RunState run, bool force)
         {
-            if (force)
-                _driver?.ForcedStop();
-            else
-                _driver?.RequestStop();
+            lock (_stopLock)
+            {
+                if (run != _currentRun)
+                    return;
+
+                _stopsInProgress++;
+            }
+
+            try
+            {
+                if (force)
+                    _driver?.ForcedStop();
+                else
+                    _driver?.RequestStop();
+            }
+            finally
+            {
+                lock (_stopLock)
+                {
+                    _stopsInProgress--;
+                    Monitor.PulseAll(_stopLock);
+                }
+            }
         }
 
-        private void OnTestEvent()
+        // A stop meant for an earlier run may still be in progress. If
+        // it doesn't end, give up rather than prevent any further runs.
+        private void WaitForEarlierStops()
         {
-            if (_testsHaveStarted)
+            var waitTime = Stopwatch.StartNew();
+            lock (_stopLock)
+            {
+                while (_stopsInProgress > 0)
+                {
+                    int remaining = WAIT_FOR_EARLIER_STOPS - (int)waitTime.ElapsedMilliseconds;
+                    if (remaining <= 0 || !Monitor.Wait(_stopLock, remaining))
+                    {
+                        log.Warning("Starting a run, although an earlier run is still being stopped");
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void OnTestEvent(RunState run)
+        {
+            if (run.TestsHaveStarted)
                 return;
 
             lock (_stopLock)
             {
-                if (_testsHaveStarted)
+                if (run.TestsHaveStarted)
                     return;
 
-                _testsHaveStarted = true;
-                if (!_stopIsPending)
+                run.TestsHaveStarted = true;
+                if (!run.StopIsPending)
                     return;
             }
 
             // The framework may be waiting for us to handle the event, so don't stop it on this thread
-            ThreadPool.QueueUserWorkItem(_ => SendPendingStop());
+            ThreadPool.QueueUserWorkItem(_ => SendPendingStop(run));
         }
 
-        private void SendPendingStop()
+        private void SendPendingStop(RunState run)
         {
             // Nobody is waiting for this call, so an exception here would end the process
             try
             {
                 try
                 {
-                    StopDriver(_forceIsPending);
+                    StopDriver(run, run.ForceIsPending);
                 }
-                catch (NotSupportedException) when (_forceIsPending)
+                catch (NotSupportedException) when (run.ForceIsPending)
                 {
                     log.Warning("The framework doesn't support a forced stop, so it's being asked to stop instead");
-                    StopDriver(false);
+                    StopDriver(run, false);
                 }
             }
             catch (Exception ex)
@@ -410,23 +457,35 @@ namespace NUnit.Engine.Runners
         }
 
         /// <summary>
+        /// What we know about stopping one run, kept apart so that it can't affect the next one
+        /// </summary>
+        private class RunState
+        {
+            public volatile bool TestsHaveStarted;
+            public bool StopIsPending;
+            public bool ForceIsPending;
+        }
+
+        /// <summary>
         /// Passes on the events of a run, letting us know when the tests have started
         /// </summary>
         private class RunListener : MarshalByRefObject, ITestEventListener
         {
             private readonly TestAgentRunner _runner;
+            private readonly RunState _run;
             private readonly ITestEventListener? _listener;
 
-            public RunListener(TestAgentRunner runner, ITestEventListener? listener)
+            public RunListener(TestAgentRunner runner, RunState run, ITestEventListener? listener)
             {
                 _runner = runner;
+                _run = run;
                 _listener = listener;
             }
 
             public void OnTestEvent(string report)
             {
                 _listener?.OnTestEvent(report);
-                _runner.OnTestEvent();
+                _runner.OnTestEvent(_run);
             }
 
 #if NETFRAMEWORK
