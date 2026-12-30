@@ -115,8 +115,18 @@ namespace NUnit.Engine.Runners
             _driver.When(x => x.ForcedStop())
                 .Do(x => { throw new NUnitEngineException("Message"); });
 
-            var ex = Assert.Throws<NUnitEngineException>(() => _runner.ForcedStop());
-            Assert.That(ex.Message, Is.EqualTo("Message"));
+            // The driver is only asked to stop while it's running tests
+            _driver.Load(Arg.Any<string>(), Arg.Any<IDictionary<string, object>>()).Returns("<test-suite/>");
+            _driver.Run(Arg.Any<ITestEventListener>(), Arg.Any<string>()).Returns(call =>
+            {
+                call.Arg<ITestEventListener>().OnTestEvent("<start-suite/>");
+                var ex = Assert.Throws<NUnitEngineException>(() => _runner.ForcedStop());
+                Assert.That(ex.Message, Is.EqualTo("Message"));
+                return "<test-suite/>";
+            });
+
+            _runner.Run(null, _testFilter);
+            _driver.Received(1).ForcedStop();
         }
     }
 }
