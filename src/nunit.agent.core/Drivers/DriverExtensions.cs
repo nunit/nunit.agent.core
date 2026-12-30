@@ -43,10 +43,7 @@ namespace NUnit.Engine.Drivers
         /// <param name="settings">The settings of the package being loaded</param>
         internal static IDriverFactory[] FindDriverFactories(Assembly startAssembly, PackageSettings settings)
         {
-            var extensionManager = new ExtensionManager
-            {
-                PackagePrefixes = [GetPackagePrefix(AssemblyHelper.GetDirectoryName(startAssembly))]
-            };
+            var extensionManager = CreateExtensionManager(startAssembly);
 
             try
             {
@@ -77,6 +74,19 @@ namespace NUnit.Engine.Drivers
                 extensionManager.Dispose();
             }
         }
+
+        /// <summary>
+        /// Create the manager that finds drivers. Their HostVersion is compared with
+        /// the version of nunit.agent.core, which loads and calls them, and not with
+        /// that of the program running the agent, which may be any runner in process.
+        /// </summary>
+        /// <param name="startAssembly">The assembly whose directory starts the search</param>
+        internal static ExtensionManager CreateExtensionManager(Assembly startAssembly) =>
+            new ExtensionManager
+            {
+                PackagePrefixes = [GetPackagePrefix(AssemblyHelper.GetDirectoryName(startAssembly))],
+                HostAssembly = THIS_ASSEMBLY
+            };
 
         /// <summary>
         /// Run a search for driver factories, finding none if it fails. A broken
