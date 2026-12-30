@@ -115,20 +115,40 @@ namespace NUnit.Engine.Drivers
             ReleaseAssemblyResolver();
             try
             {
-                _testAssembly = AssemblyHelper.FindLoadedAssemblyByPath(_testAssemblyPath);
-
-                if (_testAssembly is not null)
+                var comparison = OS.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (useDefaultAssemblyLoadContext)
                 {
-                    _assemblyLoadContext = AssemblyLoadContext.GetLoadContext(_testAssembly);
-                    log.Debug($"  Already loaded in context {_assemblyLoadContext}");
+                    // The runner explicitly chose the application host's assembly identity.
+                    // A copy already loaded in a separate context does not satisfy that choice.
+                    _assemblyLoadContext = AssemblyLoadContext.Default;
+                    _testAssembly = _assemblyLoadContext.LoadFromAssemblyPath(_testAssemblyPath);
+
+                    // The default context can return an assembly already loaded from a
+                    // different path. Reject that package before running the wrong file.
+                    if (string.IsNullOrEmpty(_testAssembly.Location) ||
+                        !string.Equals(Path.GetFullPath(_testAssembly.Location), _testAssemblyPath, comparison))
+                        throw new FileLoadException($"The default load context already contains '{_testAssembly.FullName}' from '{_testAssembly.Location}'. Cannot load '{_testAssemblyPath}'. Use a separate process for this assembly.");
+
+                    log.Debug($"  Loaded into context {_assemblyLoadContext}");
                 }
                 else
                 {
-                    _assemblyLoadContext = useDefaultAssemblyLoadContext
-                        ? AssemblyLoadContext.Default
-                        : new AssemblyLoadContext(Path.GetFileNameWithoutExtension(testAssemblyPath));
-                    _testAssembly = _assemblyLoadContext.LoadFromAssemblyPath(testAssemblyPath);
-                    log.Debug($"  Loaded into new context {_assemblyLoadContext}");
+                    // Use the host's copy if it has already loaded the test assembly, in
+                    // whichever context. Otherwise, a separate context allows dependencies
+                    // newer than the host's.
+                    _testAssembly = AssemblyHelper.FindLoadedAssemblyByPath(_testAssemblyPath);
+
+                    if (_testAssembly is not null)
+                    {
+                        _assemblyLoadContext = AssemblyLoadContext.GetLoadContext(_testAssembly);
+                        log.Debug($"  Already loaded in context {_assemblyLoadContext}");
+                    }
+                    else
+                    {
+                        _assemblyLoadContext = new AssemblyLoadContext(Path.GetFileNameWithoutExtension(_testAssemblyPath));
+                        _testAssembly = _assemblyLoadContext.LoadFromAssemblyPath(_testAssemblyPath);
+                        log.Debug($"  Loaded into new context {_assemblyLoadContext}");
+                    }
                 }
 
                 _testAssemblyResolver = new TestAssemblyResolver(_assemblyLoadContext.ShouldNotBeNull(), testAssemblyPath);

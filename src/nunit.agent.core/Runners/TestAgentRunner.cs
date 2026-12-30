@@ -55,6 +55,7 @@ namespace NUnit.Engine.Runners
             SettingDefinitions.TestParameters,
             SettingDefinitions.TestParametersDictionary,
             SettingDefinitions.RunOnMainThread,
+            new SettingDefinition<bool>(SettingDefinitions.UseDefaultAssemblyLoadContext, false),
             SettingDefinitions.WorkDirectory
         ];
 

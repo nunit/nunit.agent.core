@@ -23,7 +23,9 @@ namespace NUnit.Engine.Runners
             new TestCaseData(SettingDefinitions.DebugTests.WithValue(true)).SetArgDisplayNames("DebugTests=true"),
             new TestCaseData(SettingDefinitions.DebugTests.WithValue(false)).SetArgDisplayNames("DebugTests=false"),
             new TestCaseData(SettingDefinitions.PauseBeforeRun.WithValue(true)).SetArgDisplayNames("PauseBeforeRun=true"),
-            new TestCaseData(SettingDefinitions.PauseBeforeRun.WithValue(false)).SetArgDisplayNames("PauseBeforeRun=false")
+            new TestCaseData(SettingDefinitions.PauseBeforeRun.WithValue(false)).SetArgDisplayNames("PauseBeforeRun=false"),
+            new TestCaseData(new SettingDefinition<bool>(SettingDefinitions.UseDefaultAssemblyLoadContext, false).WithValue(true)).SetArgDisplayNames("UseDefaultAssemblyLoadContext=true"),
+            new TestCaseData(new SettingDefinition<bool>(SettingDefinitions.UseDefaultAssemblyLoadContext, false).WithValue(false)).SetArgDisplayNames("UseDefaultAssemblyLoadContext=false")
         ];
 
         [TestCaseSource(nameof(FrameworkSettings))]
@@ -53,6 +55,7 @@ namespace NUnit.Engine.Runners
                 Assert.That(settings.ContainsKey(SettingDefinitions.DebugTests.Name), Is.False);
                 Assert.That(settings.ContainsKey(SettingDefinitions.PauseBeforeRun.Name), Is.False);
                 Assert.That(settings.ContainsKey(SettingDefinitions.DebugAgent.Name), Is.False);
+                Assert.That(settings.ContainsKey(SettingDefinitions.UseDefaultAssemblyLoadContext), Is.False);
             });
         }
 
