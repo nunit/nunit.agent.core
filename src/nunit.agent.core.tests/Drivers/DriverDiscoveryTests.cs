@@ -62,6 +62,14 @@ namespace NUnit.Engine.Services
         }
 
         [Test]
+        public void AgentCoreIsTheHostOfDrivers()
+        {
+            var manager = DriverExtensions.CreateExtensionManager(typeof(DriverDiscoveryTests).Assembly);
+
+            Assert.That(manager.HostAssembly, Is.SameAs(typeof(DriverExtensions).Assembly));
+        }
+
+        [Test]
         public void FailedSearchFindsNoFactories()
         {
             // For example, an extension whose ExtensibilityVersion isn't a version
