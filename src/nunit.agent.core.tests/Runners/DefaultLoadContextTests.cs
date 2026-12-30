@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
+using Microsoft.Extensions.DependencyModel;
 using NUnit.Common;
 using NUnit.Framework;
 
@@ -13,6 +14,7 @@ namespace NUnit.Engine.Runners
     [NonParallelizable]
     public class DefaultLoadContextTests
     {
+        private static readonly SettingDefinition<bool> UseDefaultContext = new(SettingDefinitions.UseDefaultAssemblyLoadContext, false);
         [Test]
         public void RunUsesDefaultContextEvenWhenTheAssemblyIsAlreadyLoadedElsewhere()
         {
@@ -24,6 +26,7 @@ namespace NUnit.Engine.Runners
                 Assert.That(AssemblyLoadContext.GetLoadContext(previouslyLoaded), Is.SameAs(previousContext));
 
                 var package = new TestPackage(path).SubPackages[0];
+                package.AddSetting(UseDefaultContext.WithValue(true), false);
                 using var runner = new LocalTestRunner(package);
                 var result = runner.Run(null, TestFilter.Empty);
 
@@ -34,6 +37,34 @@ namespace NUnit.Engine.Runners
             {
                 previousContext.Unload();
             }
+        }
+
+        [TestCase(null)]
+        [TestCase(false)]
+        public void RunWithoutDefaultContextUsesTheNewerDependency(bool? useDefault)
+        {
+            // The agent/test host already has DependencyModel 8 loaded. The probe has
+            // its own DependencyModel 10 payload in a separate fixture directory.
+            Assert.That(typeof(DependencyContext).Assembly.GetName().Version!.Major, Is.LessThan(10));
+            string path = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory,
+                "..", "load-context-isolation", "net8.0", "load-context-isolation-probe.dll"));
+
+            var defaultPackage = new TestPackage(path).SubPackages[0];
+            defaultPackage.AddSetting(UseDefaultContext.WithValue(true), false);
+            using (var defaultRunner = new LocalTestRunner(defaultPackage))
+            {
+                var result = defaultRunner.Run(null, new TestFilter("<filter><test>NUnit.TestData.LoadContext.DefaultContextControl</test></filter>"));
+                Assert.That(result.Xml.GetAttribute("passed", 0), Is.EqualTo(1), result.Xml.OuterXml);
+            }
+
+            // A prior explicit opt-in must not influence a subsequent isolated run.
+            var package = new TestPackage(path).SubPackages[0];
+            if (useDefault.HasValue)
+                package.AddSetting(UseDefaultContext.WithValue(useDefault.Value), false);
+
+            using var runner = new LocalTestRunner(package);
+            var isolatedResult = runner.Run(null, new TestFilter("<filter><test>NUnit.TestData.LoadContext.IsolatedDependencyTests</test></filter>"));
+            Assert.That(isolatedResult.Xml.GetAttribute("passed", 0), Is.EqualTo(1), isolatedResult.Xml.OuterXml);
         }
 
         private static void AssertDuplicatePathIsRejected(string originalPath)
@@ -47,6 +78,7 @@ namespace NUnit.Engine.Runners
             {
                 File.Copy(originalPath, duplicatePath);
                 var package = new TestPackage(duplicatePath).SubPackages[0];
+                package.AddSetting(UseDefaultContext.WithValue(true), false);
                 using var runner = new LocalTestRunner(package);
 
                 var error = Assert.Throws<NUnitEngineException>(() => runner.Load());
