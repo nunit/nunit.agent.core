@@ -26,6 +26,7 @@
   </Folder>
   <Project Path="src/mock-assembly/mock-assembly.csproj" />
   <Project Path="src/load-context-probe/load-context-probe.csproj" />
+  <Project Path="src/host-loaded-probe/host-loaded-probe.csproj" />
   <Project Path="src/load-context-isolation-probe/load-context-isolation-probe.csproj" />
   <Project Path="src/nunit.agent.core.tests/nunit.agent.core.tests.csproj" />
   <Project Path="src/nunit.agent.core/nunit.agent.core.csproj" />

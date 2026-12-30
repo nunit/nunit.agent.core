@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>NUnit.TestData</RootNamespace>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../load-context-probe/AssemblyIdentityTests.cs" Link="AssemblyIdentityTests.cs" />
+    <PackageReference Include="NUnit" />
+  </ItemGroup>
+
+</Project>

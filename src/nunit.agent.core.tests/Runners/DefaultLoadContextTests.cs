@@ -41,6 +41,26 @@ namespace NUnit.Engine.Runners
 
         [TestCase(null)]
         [TestCase(false)]
+        public void RunWithoutDefaultContextReusesTheHostLoadedAssembly(bool? useDefault)
+        {
+            // Use an independent assembly identity so the collectible context in the
+            // explicit-default test cannot affect this host-loaded control.
+            string path = Path.Combine(TestContext.CurrentContext.TestDirectory, "host-loaded-probe.dll");
+            Assembly hostAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+            Assert.That(AssemblyLoadContext.GetLoadContext(hostAssembly), Is.SameAs(AssemblyLoadContext.Default));
+
+            var package = new TestPackage(path).SubPackages[0];
+            if (useDefault.HasValue)
+                package.AddSetting(UseDefaultContext.WithValue(useDefault.Value), false);
+
+            using var runner = new LocalTestRunner(package);
+            var result = runner.Run(null, TestFilter.Empty);
+
+            Assert.That(result.Xml.GetAttribute("passed", 0), Is.EqualTo(2), result.Xml.OuterXml);
+        }
+
+        [TestCase(null)]
+        [TestCase(false)]
         public void RunWithoutDefaultContextUsesTheNewerDependency(bool? useDefault)
         {
             // The agent/test host already has DependencyModel 8 loaded. The probe has
@@ -49,15 +69,7 @@ namespace NUnit.Engine.Runners
             string path = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory,
                 "..", "load-context-isolation", "net8.0", "load-context-isolation-probe.dll"));
 
-            var defaultPackage = new TestPackage(path).SubPackages[0];
-            defaultPackage.AddSetting(UseDefaultContext.WithValue(true), false);
-            using (var defaultRunner = new LocalTestRunner(defaultPackage))
-            {
-                var result = defaultRunner.Run(null, new TestFilter("<filter><test>NUnit.TestData.LoadContext.DefaultContextControl</test></filter>"));
-                Assert.That(result.Xml.GetAttribute("passed", 0), Is.EqualTo(1), result.Xml.OuterXml);
-            }
-
-            // A prior explicit opt-in must not influence a subsequent isolated run.
+            // The host has not loaded this test assembly, so it can load in a separate context.
             var package = new TestPackage(path).SubPackages[0];
             if (useDefault.HasValue)
                 package.AddSetting(UseDefaultContext.WithValue(useDefault.Value), false);

@@ -6,7 +6,6 @@ using System.IO;
 using System.Reflection;
 using NUnit.Common;
 #if NETCOREAPP
-using System.Linq;
 using System.Runtime.Loader;
 using NUnit.Engine.Internal;
 #endif
@@ -134,14 +133,10 @@ namespace NUnit.Engine.Drivers
                 }
                 else
                 {
-                    // A separate context allows dependencies newer than the host's. Reuse
-                    // a previously loaded separate-context copy, but not a default-context copy.
-                    _testAssembly = AssemblyLoadContext.All
-                        .Where(context => context != AssemblyLoadContext.Default)
-                        .SelectMany(context => context.Assemblies)
-                        .FirstOrDefault(assembly => !assembly.IsDynamic &&
-                            !string.IsNullOrEmpty(assembly.Location) &&
-                            string.Equals(Path.GetFullPath(assembly.Location), _testAssemblyPath, comparison));
+                    // Use the host's copy if it has already loaded the test assembly, in
+                    // whichever context. Otherwise, a separate context allows dependencies
+                    // newer than the host's.
+                    _testAssembly = AssemblyHelper.FindLoadedAssemblyByPath(_testAssemblyPath);
 
                     if (_testAssembly is not null)
                     {
