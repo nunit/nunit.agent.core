@@ -26,7 +26,7 @@ namespace NUnit.Engine.Internal
 
         private readonly AssemblyLoadContext _loadContext;
         private readonly string _basePath;
-        private readonly AssemblyDependencyResolver _assemblyDependencyResolver;
+        private readonly AssemblyDependencyResolver? _assemblyDependencyResolver;
 
         // Our Strategies for resolving references
         internal List<ResolutionStrategy> ResolutionStrategies = new List<ResolutionStrategy>();
@@ -35,7 +35,13 @@ namespace NUnit.Engine.Internal
         {
             _loadContext = loadContext;
             _basePath = Path.GetDirectoryName(testAssemblyPath).ShouldNotBeNull();
+#if NET6_0_OR_GREATER
+            // Android loads the application's assemblies through its host and does not provide
+            // AssemblyDependencyResolver. Retain the other resolution strategies on that platform.
+            _assemblyDependencyResolver = OperatingSystem.IsAndroid() ? null : new AssemblyDependencyResolver(testAssemblyPath);
+#else
             _assemblyDependencyResolver = new AssemblyDependencyResolver(testAssemblyPath);
+#endif
 #if NET8_0_OR_GREATER
             AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", _basePath);
 #endif
@@ -94,7 +100,7 @@ namespace NUnit.Engine.Internal
         /// </summary>
         private IntPtr OnResolvingUnmanagedDll(Assembly assembly, string libraryName)
         {
-            var path = _assemblyDependencyResolver.ResolveUnmanagedDllToPath(libraryName);
+            var path = _assemblyDependencyResolver?.ResolveUnmanagedDllToPath(libraryName);
             if (!string.IsNullOrEmpty(path))
             {
                 if (NativeLibrary.TryLoad(path, out IntPtr handle))
@@ -114,7 +120,7 @@ namespace NUnit.Engine.Internal
         {
             Guard.ArgumentNotNull(loadContext);
 
-            var runtimeResolverPath = _assemblyDependencyResolver.ResolveAssemblyToPath(assemblyName);
+            var runtimeResolverPath = _assemblyDependencyResolver?.ResolveAssemblyToPath(assemblyName);
             if (!string.IsNullOrEmpty(runtimeResolverPath) && File.Exists(runtimeResolverPath))
             {
                 var loadedAssembly = _loadContext.LoadFromAssemblyPath(runtimeResolverPath);
