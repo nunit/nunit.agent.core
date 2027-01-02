@@ -104,8 +104,20 @@ namespace NUnit.Engine.Drivers
 
         internal List<ResolutionStrategy>? ResolutionStrategies => _api?.ResolutionStrategies;
 
-        /// <summary>Releases the driver's dependency-resolution subscriptions.</summary>
-        internal void ReleaseAssemblyResolver() => _api.ReleaseAssemblyResolver();
+        /// <summary>
+        /// Gets or sets whether to load the test assembly so that it can be unloaded.
+        /// </summary>
+        internal bool UseUnloadableContext
+        {
+            get => _api.UseUnloadableContext;
+            set => _api.UseUnloadableContext = value;
+        }
+
+        /// <summary>
+        /// Releases the driver's dependency-resolution subscriptions and the loaded tests.
+        /// </summary>
+        /// <returns>A reference to the context being unloaded, or null if there is none</returns>
+        internal WeakReference? Release() => _api.Release();
 #endif
 
         /// <summary>

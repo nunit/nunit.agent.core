@@ -12,6 +12,7 @@
     <ProjectReference Include="..\load-context-probe\load-context-probe.csproj" ReferenceOutputAssembly="false" Condition="'$(TargetFramework)'=='net8.0'" />
     <ProjectReference Include="..\host-loaded-probe\host-loaded-probe.csproj" ReferenceOutputAssembly="false" Condition="'$(TargetFramework)'=='net8.0'" />
     <ProjectReference Include="..\load-context-isolation-probe\load-context-isolation-probe.csproj" ReferenceOutputAssembly="false" Condition="'$(TargetFramework)'=='net8.0'" />
+    <ProjectReference Include="..\in-process-host\in-process-host.csproj" ReferenceOutputAssembly="false" Condition="'$(TargetFramework)'=='net8.0'" />
   </ItemGroup>
 
   <ItemGroup>

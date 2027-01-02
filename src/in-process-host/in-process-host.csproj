@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>NUnit.TestData</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Must not reference NUnit. See Program.cs. -->
+  <ItemGroup>
+    <ProjectReference Include="..\nunit.agent.core\nunit.agent.core.csproj" />
+  </ItemGroup>
+
+</Project>

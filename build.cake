@@ -43,17 +43,25 @@ BuildSettings.Packages.Add
             new MockAssemblyTest("Net70Test", "net7.0"),
             new MockAssemblyTest("Net80Test", "net8.0"),
             new MockAssemblyTest("Net90Test", "net9.0"),
-            new MockAssemblyTest("Net10Test", "net10.0")
+            new MockAssemblyTest("Net10Test", "net10.0"),
+            new MockAssemblyTest("Net11Test", "net11.0"),
+            new MockAssemblyTest("Net462InProcessTest", "net462", inProcess: true),
+            new MockAssemblyTest("Net50InProcessTest", "net5.0", inProcess: true),
+            new MockAssemblyTest("Net60InProcessTest", "net6.0", inProcess: true),
+            new MockAssemblyTest("Net70InProcessTest", "net7.0", inProcess: true),
+            new MockAssemblyTest("Net80InProcessTest", "net8.0", inProcess: true),
+            new MockAssemblyTest("Net90InProcessTest", "net9.0", inProcess: true),
+            new MockAssemblyTest("Net10InProcessTest", "net10.0", inProcess: true)
         }
     ) 
 );
 
 private class MockAssemblyTest : PackageTest
 {
-    public MockAssemblyTest(string name, string subdir) : base(1, name)
+    public MockAssemblyTest(string name, string subdir, bool inProcess = false) : base(1, name)
     {
-        Description = $"Run mock-assembly.dll targeting {subdir}";
-        Arguments = $"{subdir}/mock-assembly.dll";
+        Description = $"Run mock-assembly.dll targeting {subdir}" + (inProcess ? " in process" : "");
+        Arguments = $"{subdir}/mock-assembly.dll" + (inProcess ? " --inprocess" : "");
         ExpectedResult = new ExpectedResult("Failed")
         {
             Total = 37, Passed = 23, Failed = 5, Warnings = 1, Inconclusive = 1, Skipped = 7,
@@ -86,13 +94,17 @@ public class PackageTestRunner : TestRunner, IPackageTestRunner
         if (agentRuntime.EndsWith("-windows"))
             agentRuntime = agentRuntime.Substring(0, 6);
 
-        // We only are building PackageTestRunner.exe for net462, net8.0 and net10.0, 
+        // We only are building PackageTestRunner.exe for net462, net8.0, net10.0 and net11.0,
         // so we need to map the test runtime to one of those.
         if (agentRuntime is "net20" or "net35")
             agentRuntime = "net462";
         else if (agentRuntime is "net5.0" or "net6.0" or "net7.0")
             agentRuntime = "net8.0";
         else if (agentRuntime is "net9.0")
+            agentRuntime = "net10.0";
+
+        // In-process tests use the runtime of the host. The console runs under net462 and net10.0.
+        if (arguments.Contains("--inprocess") && agentRuntime != "net462")
             agentRuntime = "net10.0";
 
         var executablePath = BuildSettings.OutputDirectory + $"{agentRuntime}/PackageTestRunner.exe";
