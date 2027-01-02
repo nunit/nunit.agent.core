@@ -20,7 +20,8 @@ namespace NUnit.Engine.Agents
 #if NETFRAMEWORK
             return new TestDomainRunner(package);
 #else
-            return new LocalTestRunner(package);
+            // This process goes on after the tests are finished with, so release them
+            return new LocalTestRunner(package, unloadTestAssembly: true);
 #endif
         }
 

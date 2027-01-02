@@ -49,13 +49,58 @@ namespace NUnit.Engine.Drivers
         internal List<ResolutionStrategy>? ResolutionStrategies => _testAssemblyResolver?.ResolutionStrategies;
 
         /// <summary>
-        /// Detaches dependency resolution when the driver is released or reloaded.
-        /// The assembly load context itself may outlive the driver.
+        /// Gets or sets whether to load the test assembly so that it can be unloaded.
+        /// It has no effect if the tests have to run in a context belonging to the host.
         /// </summary>
-        internal void ReleaseAssemblyResolver()
+        internal bool UseUnloadableContext { get; set; }
+
+        /// <summary>
+        /// Detaches dependency resolution and drops all references to the loaded tests, when
+        /// the driver is released or reloaded. An unloadable context starts to unload, but that
+        /// only finishes once nothing refers to the tests and the garbage collector has run.
+        /// Any other context outlives the driver.
+        /// </summary>
+        /// <returns>A reference to the context being unloaded, or null if there is none</returns>
+        internal WeakReference? Release()
         {
             _testAssemblyResolver?.Dispose();
             _testAssemblyResolver = null;
+            _frameworkController = null;
+            _frameworkControllerType = null;
+            _frameworkAssembly = null;
+            _testAssembly = null;
+
+            var context = _assemblyLoadContext as UnloadableContext;
+            _assemblyLoadContext = null;
+            if (context is null)
+                return null;
+
+            context.Unload();
+            return new WeakReference(context);
+        }
+
+        // Finds the test assembly if the host has loaded it, in whichever context. Ignores
+        // copies left by an earlier driver, which may be out of date or in the course of unloading.
+        private static Assembly? FindAssemblyLoadedByHost(string path, StringComparison comparison)
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (!assembly.IsDynamic && string.Equals(assembly.Location, path, comparison) &&
+                    AssemblyLoadContext.GetLoadContext(assembly) is not UnloadableContext)
+                    return assembly;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// A context that we created and may unload
+        /// </summary>
+        private sealed class UnloadableContext : AssemblyLoadContext
+        {
+            public UnloadableContext(string name) : base(name, isCollectible: true)
+            {
+            }
         }
 #endif
 
@@ -112,7 +157,7 @@ namespace NUnit.Engine.Drivers
             var controllerAssembly = _frameworkControllerType?.Assembly?.GetName();
             log.Debug($"Controller assembly is {controllerAssembly}");
 #else
-            ReleaseAssemblyResolver();
+            Release();
             try
             {
                 var comparison = OS.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -136,7 +181,7 @@ namespace NUnit.Engine.Drivers
                     // Use the host's copy if it has already loaded the test assembly, in
                     // whichever context. Otherwise, a separate context allows dependencies
                     // newer than the host's.
-                    _testAssembly = AssemblyHelper.FindLoadedAssemblyByPath(_testAssemblyPath);
+                    _testAssembly = FindAssemblyLoadedByHost(_testAssemblyPath, comparison);
 
                     if (_testAssembly is not null)
                     {
@@ -145,7 +190,10 @@ namespace NUnit.Engine.Drivers
                     }
                     else
                     {
-                        _assemblyLoadContext = new AssemblyLoadContext(Path.GetFileNameWithoutExtension(_testAssemblyPath));
+                        string contextName = Path.GetFileNameWithoutExtension(_testAssemblyPath);
+                        _assemblyLoadContext = UseUnloadableContext
+                            ? new UnloadableContext(contextName)
+                            : new AssemblyLoadContext(contextName);
                         _testAssembly = _assemblyLoadContext.LoadFromAssemblyPath(_testAssemblyPath);
                         log.Debug($"  Loaded into new context {_assemblyLoadContext}");
                     }

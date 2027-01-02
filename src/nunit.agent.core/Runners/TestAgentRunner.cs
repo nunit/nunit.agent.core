@@ -8,7 +8,13 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+#if NETCOREAPP
+using System.Runtime.CompilerServices;
+#endif
 using System.Threading;
+#if NETCOREAPP
+using System.Threading.Tasks;
+#endif
 using System.Xml;
 //using static NUnit.Engine.Drivers.NUnitFrameworkDriver;
 
@@ -58,6 +64,20 @@ namespace NUnit.Engine.Runners
             new SettingDefinition<bool>(SettingDefinitions.UseDefaultAssemblyLoadContext, false),
             SettingDefinitions.WorkDirectory
         ];
+
+#if NETCOREAPP
+        // How long to wait for a test assembly to be released, in milliseconds.
+        // It normally takes a few, but never happens if something still refers to it.
+        private const int UNLOAD_TIMEOUT = 500;
+
+        // The context being unloaded, if any
+        private WeakReference? _unloadingContext;
+
+        /// <summary>
+        /// Gets or sets whether the test assembly is released when it's unloaded
+        /// </summary>
+        protected bool UnloadTestAssembly { get; set; }
+#endif
 
         protected AppDomain? TestDomain { get; set; }
 
@@ -159,8 +179,13 @@ namespace NUnit.Engine.Runners
 
 #if NETCOREAPP
             ClearLoadedDriver();
+            WaitForUnload();
 #endif
             _driver = DriverService.GetDriver(TestDomain, assemblyPackage, testFile, targetFramework, skipNonTestAssemblies);
+#if NETCOREAPP
+            if (_driver is NUnitFrameworkDriver frameworkDriver)
+                frameworkDriver.UseUnloadableContext = UnloadTestAssembly;
+#endif
             var settingsDictionary = new Dictionary<string, object>();
 
             foreach (var settingDefinition in _frameworkSettingDefinitions)
@@ -197,18 +222,51 @@ namespace NUnit.Engine.Runners
         {
 #if NETCOREAPP
             ClearLoadedDriver();
+            WaitForUnload();
 #endif
         }
+
+#if NETCOREAPP
+        // Callers can expect the test assembly to be free once it's unloaded, but the
+        // runtime only does that after garbage collection, so make it happen now.
+        private void WaitForUnload()
+        {
+            var context = _unloadingContext;
+            _unloadingContext = null;
+            if (context is null)
+                return;
+
+            // Use another thread, since finalizers in the tests may not finish
+            var unloading = Task.Run(() =>
+            {
+                var waitTime = Stopwatch.StartNew();
+                while (context.IsAlive && waitTime.ElapsedMilliseconds < UNLOAD_TIMEOUT)
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    if (context.IsAlive)
+                        Thread.Sleep(1);
+                }
+            });
+
+            unloading.Wait(UNLOAD_TIMEOUT);
+            if (context.IsAlive)
+                log.Warning($"{TestPackage.Select(p => !p.HasSubPackages).First().FullName} is still in use after unloading it. The file may stay locked until this process exits.");
+        }
+#endif
 
         /// <summary>
         /// Clear the driver and its load result after the execution context is unloaded.
         /// A later operation can then load a driver in a new context.
         /// </summary>
+#if NETCOREAPP
+        [MethodImpl(MethodImplOptions.NoInlining)] // So that our caller has no reference to the driver
+#endif
         protected void ClearLoadedDriver()
         {
 #if NETCOREAPP
             if (_driver is NUnitFrameworkDriver frameworkDriver)
-                frameworkDriver.ReleaseAssemblyResolver();
+                _unloadingContext = frameworkDriver.Release() ?? _unloadingContext;
 #endif
             _driver = null;
             LoadResult = null;
